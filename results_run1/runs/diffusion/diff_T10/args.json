@@ -1,0 +1,17 @@
+{
+ "T": 10,
+ "W": 32,
+ "rule": 30,
+ "n_layer": 4,
+ "d": 256,
+ "n_head": 8,
+ "steps": 60000,
+ "bs": 256,
+ "lr": 0.001,
+ "warmup": 500,
+ "eval_every": 2000,
+ "n_eval": 1024,
+ "n_final_eval": 4096,
+ "seed": 0,
+ "out": "runs/diffusion/diff_T10"
+}

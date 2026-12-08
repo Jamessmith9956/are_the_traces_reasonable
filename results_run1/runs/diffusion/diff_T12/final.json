@@ -1,0 +1,16 @@
+{
+ "ans_exact_s1": 0.0,
+ "ans_cell_s1": 0.49988555908203125,
+ "ans_exact_s2": 0.0,
+ "ans_cell_s2": 0.4995269775390625,
+ "ans_exact_s4": 0.0,
+ "ans_cell_s4": 0.49919891357421875,
+ "ans_exact_s32": 0.0,
+ "ans_cell_s32": 0.49925994873046875,
+ "model": "diffusion",
+ "T": 12,
+ "W": 32,
+ "n_layer": 4,
+ "params": 3180032,
+ "train_minutes": 31.756266319751738
+}
