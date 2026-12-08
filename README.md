@@ -1,4 +1,4 @@
-## Disclaimer: This is a piece of automated research designed to answer a question I had after seeing Kambhampati discuss distilation on a panel at neurips 2026
+## Disclaimer: This is a piece of automated research designed to answer a question I had after seeing Kambhampati discuss distillation on a panel at neurips 2026
 
 
 # Are the traces reasonable? Intermediate tokens with no meaning, outside LLMs
