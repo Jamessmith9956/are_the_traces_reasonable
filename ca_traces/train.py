@@ -9,6 +9,7 @@ import torch.nn.functional as F
 
 from .data import Task, VOCAB, CONDITIONS, ca_step
 from .model import GPT
+from .varlen import VarLen
 
 
 def evaluate(model, task, n, device, seed=999, bs=512, corrupt_frac=0.0):
@@ -58,6 +59,8 @@ def main():
     ap.add_argument("--W", type=int, default=32)
     ap.add_argument("--rule", type=int, default=30)
     ap.add_argument("--corrupt_frac", type=float, default=0.0)
+    ap.add_argument("--varlen_rows", type=int, default=0,
+                    help="R>0: the model chooses SEP/ANS itself (up to R rows); delimiters are supervised in SFT")
     ap.add_argument("--random_targets", action="store_true", help="format pre-training for 'free': random trace+answer")
     ap.add_argument("--n_layer", type=int, default=4)
     ap.add_argument("--d", type=int, default=256)
@@ -80,7 +83,8 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     task = Task(W=a.W, T=a.T, rule=a.rule, condition=a.condition, corrupt_frac=a.corrupt_frac,
                 random_targets=a.random_targets)
-    model = GPT(VOCAB, task.L, d=a.d, n_layer=a.n_layer, n_head=a.n_head).to(device)
+    vl = VarLen(task, a.varlen_rows) if a.varlen_rows else None
+    model = GPT(VOCAB, vl.L if vl else task.L, d=a.d, n_layer=a.n_layer, n_head=a.n_head).to(device)
     nparam = sum(p.numel() for p in model.parameters())
     print(f"seq_len={task.L} params={nparam/1e6:.2f}M device={device}", flush=True)
     fmodel = torch.compile(model) if a.compile else model
@@ -88,19 +92,29 @@ def main():
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: min(1, (s + 1) / a.warmup) * 0.5 * (1 + math.cos(math.pi * min(1, s / a.steps))))
     rng = np.random.default_rng(a.seed)
-    lm = torch.from_numpy(task.loss_mask[1:]).to(device)  # mask over targets
-    ans_m = torch.from_numpy(task.is_ans_cell[1:]).to(device)
+    if vl:
+        m = vl.pad_fixed(task.sample(1, np.random.default_rng(0))["tokens"])[1]
+        lm = torch.from_numpy(m[1:]).to(device)
+        ans_m = torch.from_numpy(np.pad(task.is_ans_cell, (0, vl.L - task.L))[1:]).to(device)
+        run_eval = lambda n, seed=999: vl.evaluate(model, n, device, seed=seed)
+    else:
+        lm = torch.from_numpy(task.loss_mask[1:]).to(device)  # mask over targets
+        ans_m = torch.from_numpy(task.is_ans_cell[1:]).to(device)
+        run_eval = lambda n, seed=999: evaluate(model, task, n, device, seed=seed)
     log = open(f"{a.out}/log.jsonl", "a")
     t0 = time.time()
     for step in range(a.steps + 1):
         if step % a.eval_every == 0 or step == a.steps:
-            ev = evaluate(model, task, a.n_eval, device)
+            ev = run_eval(a.n_eval)
             rec = {"step": step, "time": time.time() - t0, **{k: v for k, v in ev.items() if not k.startswith("_")}}
             print(json.dumps(rec), flush=True)
             log.write(json.dumps(rec) + "\n"); log.flush()
         if step == a.steps:
             break
-        toks = torch.from_numpy(task.sample(a.bs, rng)["tokens"]).to(device, non_blocking=True)
+        toks = task.sample(a.bs, rng)["tokens"]
+        if vl:
+            toks = vl.pad_fixed(toks)[0]
+        toks = torch.from_numpy(toks).to(device, non_blocking=True)
         with torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
             logits, _ = fmodel(toks[:, :-1])
         loss_tok = F.cross_entropy(logits.float().reshape(-1, VOCAB), toks[:, 1:].reshape(-1), reduction="none")
@@ -116,10 +130,11 @@ def main():
             log.write(json.dumps(rec) + "\n"); log.flush()
 
     torch.save({"model": model.state_dict(), "args": vars(a)}, f"{a.out}/model.pt")
-    ev = evaluate(model, task, a.n_final_eval, device, seed=4242)
+    ev = run_eval(a.n_final_eval, seed=4242)
     np.savez(f"{a.out}/final_samples.npz", **{k[1:]: v for k, v in ev.items() if k.startswith("_")})
     final = {k: v for k, v in ev.items() if not k.startswith("_")}
     final.update(condition=a.condition, T=a.T, W=a.W, n_layer=a.n_layer, corrupt_frac=a.corrupt_frac,
+                 varlen_rows=a.varlen_rows,
                  params=nparam, train_minutes=(time.time() - t0) / 60)
     json.dump(final, open(f"{a.out}/final.json", "w"), indent=1)
     print("FINAL", json.dumps(final), flush=True)

@@ -62,7 +62,7 @@ def probe_model(model, task, device, n=8192, hidden=0, seed=777):
 def plot_probe(res, title, out):
     import matplotlib; matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    acc = np.array(res["acc"]); base = np.array(res["baseline_from_x0"])
+    acc = np.array(res["acc"], dtype=float); base = np.array(res["baseline_from_x0"])
     fig, ax = plt.subplots(figsize=(5.5, 5))
     im = ax.imshow(np.vstack([base[None], acc]), vmin=0.5, vmax=1, cmap="viridis")
     ax.set_yticks(range(acc.shape[0] + 1), ["x_0 (input)"] + [f"z_{k+1}" for k in range(acc.shape[0])])
@@ -78,14 +78,16 @@ def main():
     a = ck["args"]
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     task = Task(W=a["W"], T=a["T"], rule=a["rule"], condition=a["condition"])
-    m = GPT(VOCAB, task.L, d=a["d"], n_layer=a["n_layer"], n_head=a["n_head"]).to(device)
+    from .varlen import VarLen
+    vl = VarLen(task, a["varlen_rows"]) if a.get("varlen_rows") else None
+    m = GPT(VOCAB, vl.L if vl else task.L, d=a["d"], n_layer=a["n_layer"], n_head=a["n_head"]).to(device)
     m.load_state_dict(ck["model"])
-    res = probe_model(m, task, device, hidden=hidden)
+    res = vl.probe(m, device, hidden=hidden) if vl else probe_model(m, task, device, hidden=hidden)
     if res is None:
         print("no intermediate tokens to probe"); return
     json.dump(res, open(f"{d}/probe{'_mlp' if hidden else ''}.json", "w"))
     plot_probe(res, f"{a['condition']} T={a['T']}", f"{d}/probe{'_mlp' if hidden else ''}.png")
-    print(json.dumps({"diag_mean": res["diag_mean"], "final_state_from_last_z": res["acc"][-1][-1]}))
+    print(json.dumps({"diag_mean": res["diag_mean"], "baseline_from_x0": res["baseline_from_x0"]}))
 
 
 if __name__ == "__main__":

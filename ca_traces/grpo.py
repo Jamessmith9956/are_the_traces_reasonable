@@ -16,6 +16,7 @@ from .data import Task, VOCAB, CONDITIONS
 from .model import GPT
 from .train import evaluate
 from .probe import probe_model, plot_probe
+from .varlen import VarLen
 
 
 def main():
@@ -36,6 +37,12 @@ def main():
     ap.add_argument("--reward", choices=["cell", "exact"], default="cell",
                     help="cell = fraction of answer cells right (dense); exact = whole row right (sparse)")
     ap.add_argument("--kl", type=float, default=0.0, help="KL penalty to the initial policy (0 = off)")
+    ap.add_argument("--varlen_rows", type=int, default=0,
+                    help="R>0: model chooses its own number of rows (SEP/ANS), up to R. Inherited from --init")
+    ap.add_argument("--min_rows", type=int, default=0,
+                    help="varlen staged harness removal: ANS is blocked before this many rows; annealed linearly to 0")
+    ap.add_argument("--anneal_steps", type=int, default=None, help="varlen: steps to anneal min_rows to 0 (default steps/2)")
+    ap.add_argument("--length_penalty", type=float, default=0.0, help="varlen: reward -= this * rows / R (default off)")
     ap.add_argument("--eval_every", type=int, default=100)
     ap.add_argument("--n_eval", type=int, default=1024)
     ap.add_argument("--patience", type=int, default=10, help="evals without improvement before stopping")
@@ -50,13 +57,16 @@ def main():
         ck = torch.load(f"{a.init}/model.pt", map_location="cpu")
         for k in ("condition", "T", "W", "rule", "n_layer", "d", "n_head"):
             setattr(a, k, ck["args"][k])
+        a.varlen_rows = ck["args"].get("varlen_rows", 0)
     assert a.condition and a.T, "give --init, or --condition and --T"
     lr = a.lr if a.lr is not None else (2e-5 if a.init else 3e-4)
     os.makedirs(a.out, exist_ok=True)
     json.dump({**vars(a), "lr": lr}, open(f"{a.out}/args.json", "w"), indent=1)
 
     task = Task(W=a.W, T=a.T, rule=a.rule, condition=a.condition)  # corrupt_frac 0: rewards use the truth
-    model = GPT(VOCAB, task.L, d=a.d, n_layer=a.n_layer, n_head=a.n_head).to(device)
+    vl = VarLen(task, a.varlen_rows) if a.varlen_rows else None
+    anneal = a.anneal_steps or a.steps // 2
+    model = GPT(VOCAB, vl.L if vl else task.L, d=a.d, n_layer=a.n_layer, n_head=a.n_head).to(device)
     if a.init:
         model.load_state_dict(ck["model"])
     ref = copy.deepcopy(model).eval() if a.kl > 0 else None
@@ -72,7 +82,8 @@ def main():
 
     for step in range(a.steps + 1):
         if step % a.eval_every == 0 or step == a.steps:
-            ev = {k: v for k, v in evaluate(model, task, a.n_eval, device).items() if not k.startswith("_")}
+            ev = vl.evaluate(model, a.n_eval, device) if vl else evaluate(model, task, a.n_eval, device)
+            ev = {k: v for k, v in ev.items() if not k.startswith("_")}
             rec = {"step": step, "time": time.time() - t0, **ev}
             print(json.dumps(rec), flush=True); log.write(json.dumps(rec) + "\n"); log.flush()
             if ev["ans_cell"] > best + a.min_delta:
@@ -80,7 +91,8 @@ def main():
                 torch.save({"model": model.state_dict(), "args": {**vars(a), "lr": lr}}, f"{a.out}/model.pt")
             else:
                 bad += 1
-            if bad >= a.patience or step == a.steps:
+            annealing = vl is not None and a.min_rows > 0 and step < anneal
+            if (bad >= a.patience and not annealing) or step == a.steps:
                 print(f"stopping at step {step} (plateau={bad >= a.patience})", flush=True)
                 break
 
@@ -90,48 +102,72 @@ def main():
         target = torch.from_numpy(np.repeat(b["rollout"][:, -1], a.group, 0)).to(device)
         model.eval()
         with torch.no_grad(), ac():
-            seq = model.generate_fixed_layout(toks, task.is_gen, start, temperature=a.temperature)
+            if vl:
+                floor = int(round(a.min_rows * max(0.0, 1 - step / anneal)))
+                seq, allowed = vl.generate(model, toks[:, :1 + a.W], temperature=a.temperature, min_rows=floor)
+            else:
+                seq = model.generate_fixed_layout(toks, task.is_gen, start, temperature=a.temperature)
         model.train()
-        right = (seq[:, task.ans_pos + 1:] == target).float()
+        if vl:
+            _, nrows, ans = vl.parse(seq.cpu().numpy())
+            right = (torch.from_numpy(ans).to(device) == target).float()
+        else:
+            right = (seq[:, task.ans_pos + 1:] == target).float()
         r = right.mean(1) if a.reward == "cell" else right.all(1).float()
+        if vl and a.length_penalty:
+            r = r - a.length_penalty * torch.from_numpy(nrows).to(device).float() / vl.R
         rg = r.view(a.prompts, a.group)
         adv = ((rg - rg.mean(1, keepdim=True)) / (rg.std(1, keepdim=True) + 1e-4)).view(-1)
 
         # ---- policy gradient on every generated token (token-level normalisation) ----
         with ac():
             logits, _ = model(seq[:, :-1])
-        logp_all = F.log_softmax(logits.float()[..., :2], -1)
-        tgt = seq[:, 1:].clamp(max=1)
-        logp = logp_all.gather(-1, tgt[..., None])[..., 0]
-        pg = -(adv[:, None] * logp * gen_m).sum() / (gen_m.sum() * seq.shape[0])
+        if vl:
+            logp, choice, logp_all, al_t = VarLen.choice_logp(logits, seq, allowed)
+            gm = choice.float()                               # per-sample: varies with the chosen length
+            pg = -(adv[:, None] * logp * gm).sum() / gm.sum()
+        else:
+            logp_all = F.log_softmax(logits.float()[..., :2], -1)
+            tgt = seq[:, 1:].clamp(max=1)
+            logp = logp_all.gather(-1, tgt[..., None])[..., 0]
+            gm = gen_m.expand_as(logp)
+            pg = -(adv[:, None] * logp * gm).sum() / gm.sum()
         loss = pg
         if ref is not None:
             with torch.no_grad(), ac():
                 rl, _ = ref(seq[:, :-1])
-            rlogp = F.log_softmax(rl.float()[..., :2], -1).gather(-1, tgt[..., None])[..., 0]
+            if vl:
+                rlogp = VarLen.choice_logp(rl, seq, allowed)[0]
+            else:
+                rlogp = F.log_softmax(rl.float()[..., :2], -1).gather(-1, tgt[..., None])[..., 0]
             kl = (torch.exp(rlogp - logp) - (rlogp - logp) - 1)  # k3 estimator
-            loss = loss + a.kl * (kl * gen_m).sum() / (gen_m.sum() * seq.shape[0])
+            loss = loss + a.kl * (kl * gm).sum() / gm.sum()
         opt.zero_grad(set_to_none=True); loss.backward()
         gn = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
         if step % 10 == 0:
             with torch.no_grad():
-                ent = -(logp_all.exp() * logp_all).sum(-1)
+                ent = -(logp_all.exp() * logp_all.clamp_min(-1e4)).sum(-1)
                 rec = {"step": step, "reward": r.mean().item(), "reward_exact": right.all(1).float().mean().item(),
                        "frac_zero_adv_groups": (rg.std(1) < 1e-6).float().mean().item(), "grad_norm": gn.item(),
-                       "entropy_answer": (ent * torch.from_numpy(task.is_ans_cell[1:]).to(device)).sum().item()
-                       / (task.W * seq.shape[0])}
-                if trace_m.any():
+                       }
+                if vl:
+                    rec["rows_mean"] = float(nrows.mean()); rec["min_rows"] = floor
+                    rec["entropy_choices"] = ((ent * gm).sum() / gm.sum()).item()
+                else:
+                    rec["entropy_answer"] = (ent * torch.from_numpy(task.is_ans_cell[1:]).to(device)).sum().item() \
+                        / (task.W * seq.shape[0])
+                if not vl and trace_m.any():
                     rec["entropy_trace"] = (ent * trace_m).sum().item() / (trace_m.sum().item() * seq.shape[0])
             log.write(json.dumps(rec) + "\n"); log.flush()
 
     # ---- final: best checkpoint -> big eval + probes ----
     model.load_state_dict(torch.load(f"{a.out}/model.pt", map_location=device)["model"])
-    ev = evaluate(model, task, 4096, device, seed=4242)
+    ev = vl.evaluate(model, 4096, device, seed=4242) if vl else evaluate(model, task, 4096, device, seed=4242)
     final = {k: v for k, v in ev.items() if not k.startswith("_")}
     final.update(condition=a.condition, T=a.T, stage="grpo", init=a.init, steps_run=step,
-                 minutes=(time.time() - t0) / 60)
-    pr = probe_model(model, task, device)
+                 varlen_rows=a.varlen_rows, minutes=(time.time() - t0) / 60)
+    pr = vl.probe(model, device) if vl else probe_model(model, task, device)
     if pr:
         json.dump(pr, open(f"{a.out}/probe.json", "w"))
         plot_probe(pr, f"GRPO {a.condition} T={a.T}", f"{a.out}/probe.png")

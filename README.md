@@ -38,6 +38,7 @@ The harness writes the delimiters. The model chooses only the 0/1 cells, so ever
 | `sft` | At T*: `none`, `scrambled`, `swapped`, `trace`. |
 | `grpo` | GRPO from every SFT checkpoint with an **answer-only reward**, plus `free` from a **random initialization** (zero start). It stops at a plateau (no gain in greedy answer accuracy for 10 evals) or after 5000 steps. |
 | `free` | Runs only if the zero-start model stays below 0.6 per-cell accuracy: format pre-training on random intermediate rows and answers, then GRPO. |
+| `varlen` | **The model sets its own reasoning length.** After each row it picks `SEP` (another row) or `ANS` (answer), up to 2T rows. SFT on `trace`/`scrambled`/`swapped` also supervises the delimiters (T−1 rows, like `</think>` in LLM SFT data), then GRPO with the answer-only reward. Plus a zero start; if that stays below 0.6 per-cell accuracy, a run with **staged harness removal**. |
 | `report` | Produces `threshold.png`, `sft_vs_grpo.png`, `grpo_curves.png`, the per-run `probe.png`, `spacetime.png` and a printed table. |
 
 ```bash
@@ -59,6 +60,21 @@ Stages can be restarted: any finished run (one with `final.json`) is skipped. Kn
   checkpoint and 3e-4 from scratch.
 * Logged quantities: sampled reward, greedy answer accuracy, validity of the model's own trace, entropy of the
   intermediate tokens (to spot collapse or drift), and the fraction of groups with zero advantage.
+
+### Variable length and staged harness removal (`ca_traces/varlen.py`)
+* Rows keep the answer's exact format. Only the *number* of rows is free. The cap R=2T plays the role of a context
+  limit. A length penalty exists (`--length_penalty`) but is off, as in most LLM RL recipes.
+* GRPO updates the model's `SEP`/`ANS` choices with the same answer-only advantage as every other token.
+  Log-probabilities use the same restricted choice sets as sampling.
+* `--min_rows k`: `ANS` is blocked until k rows exist, and k anneals linearly to 0 over `--anneal_steps`. The
+  continue-or-stop decision always belongs to the model, so only the floor is withdrawn. (The first design forced a
+  fraction of rollouts to exactly T−1 rows. The model's own stop decision then went untrained and collapsed to
+  0 rows once forcing faded.)
+* Metrics: `rows_mean`, `rows_eq_T-1`, a histogram of row counts, `chain_valid` (every decoded row is a correct CA
+  step, ending in the answer), and answer accuracy split by chain validity. The probes run per row position.
+* Two caveats. (1) With a single T per run this tests whether the model *finds* a useful length, not whether it
+  *adapts* length to difficulty. Testing adaptation needs mixed T with T given in the input (not built yet).
+  (2) In small CPU tests the zero-start model drifted towards 0 rows within a few dozen steps.
 
 ### Measuring what the tokens mean
 * **Validity:** decode the model's own rows (undoing the cipher for `scrambled`) and check that each one is a correct
@@ -88,9 +104,9 @@ scrambled 0.60 (still rising). At T=4 after 60 GRPO steps, the probes scored tra
 ![pilot](pilot_spacetime.png)
 
 ## Caveats
-* Because the harness writes the format, a zero-start model already emits rows in the right format. Format
-  pre-training on random targets therefore mainly sets the initial token distribution. If zero start fails, the
-  more useful help is likely a curriculum over T or the denser reward (already the default).
+* In fixed-length mode the harness writes the format, so format pre-training on random targets (stage `free`)
+  mainly sets the initial token distribution. The `varlen` floor is the main help. If the zero-start model never
+  produces anything useful, the next step is a curriculum over T (not built yet).
 * The diffusion model diffuses over the answer only. Its multi-step sampling adds serial compute but no scratch
   space.
 * The `filler` condition is still in the code but is not part of `run.sh`.

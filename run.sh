@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # RunPod runbook. Each stage is restartable (runs with a final.json are skipped).
-#   ./run.sh setup | threshold | pick | diffusion | sft | grpo | free | report | all
+#   ./run.sh setup | threshold | pick | diffusion | sft | grpo | free | varlen | report | all
 # Env: NGPU (default: all visible), JOBS_PER_GPU (3), OUT (runs), TSTAR (override the picked T),
 #      CHANCE (0.52: per-cell accuracy at or below this counts as "cannot predict at all").
 set -u
@@ -61,13 +61,24 @@ stage_free() {  # 5) only if zero-start struggled: format pre-training on random
   echo "grpo|--init $OUT/free_fmt/fmt_T$T --steps $GRPO_STEPS|$OUT/grpo/free_fmt_T$T" | launch
 }
 
+stage_varlen() {  # 6) the model sets its own reasoning length (SEP = another row, ANS = answer), up to 2T rows
+  T=$(tstar); R=$((2*T))
+  for c in trace scrambled swapped; do echo "train|--condition $c --T $T --varlen_rows $R --steps $SFT_STEPS|$OUT/sft_varlen/${c}_T$T"; done | launch
+  { for c in trace scrambled swapped; do echo "grpo|--init $OUT/sft_varlen/${c}_T$T --steps $GRPO_STEPS|$OUT/grpo_varlen/${c}_T$T"; done
+    echo "grpo|--condition free --T $T --varlen_rows $R --steps $GRPO_STEPS|$OUT/grpo_varlen/free_zero_T$T"; } | launch
+  # staged harness removal, only if the unaided zero start struggled: ANS blocked before row T-1, floor annealed to 0
+  f=$OUT/grpo_varlen/free_zero_T$T/final.json
+  python -c "import json,sys; sys.exit(0 if json.load(open('$f'))['ans_cell'] < 0.6 else 1)" || { echo "varlen zero-start did fine"; return; }
+  echo "grpo|--condition free --T $T --varlen_rows $R --min_rows $((T-1)) --steps $GRPO_STEPS|$OUT/grpo_varlen/free_floor_T$T" | launch
+}
+
 stage_report() {
-  for d in $OUT/sft/*/; do [ -f $d/probe.json ] || python -m ca_traces.probe $d; done
+  for d in $OUT/sft/*/ $OUT/sft_varlen/*/; do [ -f $d/model.pt ] || continue; [ -f $d/probe.json ] || python -m ca_traces.probe $d; done
   python -m ca_traces.plot report $OUT
   T=$(tstar); python -m ca_traces.plot spacetime $OUT/grpo/*_T$T
 }
 
 case ${1:-all} in
-  all) stage_threshold; stage_pick && { { jobs_diffusion; jobs_sft; } | launch; stage_grpo; stage_free; stage_report; } ;;
+  all) stage_threshold; stage_pick && { { jobs_diffusion; jobs_sft; } | launch; stage_grpo; stage_free; stage_varlen; stage_report; } ;;
   *) stage_$1 ;;
 esac

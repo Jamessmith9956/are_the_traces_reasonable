@@ -128,21 +128,28 @@ def report(root):
             ax.axvline(int(tstar), c="g", lw=.8, ls="--", label=f"T* = {tstar}")
         ax.set(xlabel="CA steps T", ylabel="answer per-cell accuracy", title="No intermediate tokens: where does it fail?")
         ax.grid(alpha=.3); ax.legend(fontsize=8); fig.tight_layout(); fig.savefig(f"{root}/threshold.png", dpi=150)
+    for sub in ("grpo", "grpo_varlen"):
+        _report_grpo(root, sub)
+
+
+def _report_grpo(root, sub):
     # 2) SFT vs GRPO table + bars
     rows = []
-    for g in sorted(glob.glob(f"{root}/grpo/*/final.json")):
+    for g in sorted(glob.glob(f"{root}/{sub}/*/final.json")):
         name = g.split("/")[-2]
         gr = _j(g); sft = _j(f"{gr['init']}/final.json") if gr.get("init") and "sft" in gr["init"] else None
         sp = _j(f"{gr['init']}/probe.json") if gr.get("init") else None
         rows.append((name, gr, sft, sp))
     if rows:
+        print(f"\n== {sub} ==")
         print(f"{'run':18s} {'SFT cell':>8s} {'GRPO cell':>9s} {'SFT exact':>9s} {'GRPO exact':>10s} "
               f"{'SFT valid':>9s} {'GRPO valid':>10s} {'SFT probe':>9s} {'GRPO probe':>10s} {'steps':>5s}")
         f = lambda d, k: f"{d[k]:.3f}" if d and k in d and d[k] == d[k] else "  -  "
         for name, gr, sft, sp in rows:
             print(f"{name:18s} {f(sft,'ans_cell'):>8s} {f(gr,'ans_cell'):>9s} {f(sft,'ans_exact'):>9s} {f(gr,'ans_exact'):>10s} "
                   f"{f(sft,'trace_all_valid'):>9s} {f(gr,'trace_all_valid'):>10s} {f(sp,'diag_mean'):>9s} "
-                  f"{f(gr,'probe_diag_mean'):>10s} {gr.get('steps_run', 0):5d}")
+                  f"{f(gr,'probe_diag_mean'):>10s} {gr.get('steps_run', 0):5d}"
+                  + (f"  rows SFT {f(sft,'rows_mean')} -> GRPO {f(gr,'rows_mean')}" if "rows_mean" in gr else ""))
         fig, axes = plt.subplots(1, 3, figsize=(15, 4))
         x = np.arange(len(rows)); w = .38
         for ax, (k_sft, k_gr, title, src_sft) in zip(axes, [
@@ -156,11 +163,11 @@ def report(root):
             ax.set_xticks(x, [r[0] for r in rows], rotation=30, fontsize=8); ax.set_title(title); ax.grid(alpha=.3, axis="y")
             ax.set_ylim(0, 1.02)
         axes[0].axhline(.5, c="r", lw=.8, ls=":"); axes[0].legend(fontsize=8)
-        fig.tight_layout(); fig.savefig(f"{root}/sft_vs_grpo.png", dpi=150)
+        fig.tight_layout(); fig.savefig(f"{root}/sft_vs_{sub}.png", dpi=150)
     # 3) GRPO curves
-    logs = sorted(glob.glob(f"{root}/grpo/*/log.jsonl"))
+    logs = sorted(glob.glob(f"{root}/{sub}/*/log.jsonl"))
     if logs:
-        fig, axes = plt.subplots(1, 4, figsize=(18, 4))
+        fig, axes = plt.subplots(1, 5, figsize=(22, 4))
         for lp in logs:
             name = lp.split("/")[-2]; cond = _j(lp.replace("log.jsonl", "args.json"))["condition"]
             recs = [json.loads(l) for l in open(lp)]
@@ -170,12 +177,15 @@ def report(root):
             axes[1].plot([r["step"] for r in ev], [r["ans_cell"] for r in ev], ls, c=c, label=name)
             if ev and "trace_all_valid" in ev[0]:
                 axes[2].plot([r["step"] for r in ev], [r["trace_all_valid"] for r in ev], ls, c=c, label=name)
-            if tr and "entropy_trace" in tr[0]:
-                axes[3].plot([r["step"] for r in tr], [r["entropy_trace"] for r in tr], ls, c=c, label=name)
+            ek = "entropy_trace" if tr and "entropy_trace" in tr[0] else "entropy_choices"
+            if tr and ek in tr[0]:
+                axes[3].plot([r["step"] for r in tr], [r[ek] for r in tr], ls, c=c, label=name)
+            if tr and "rows_mean" in tr[0]:
+                axes[4].plot([r["step"] for r in tr], [r["rows_mean"] for r in tr], ls, c=c, label=name)
         for ax, t in zip(axes, ["train reward (sampled)", "greedy answer per-cell acc", "own trace fully valid",
-                                "intermediate-token entropy (nats)"]):
+                                "entropy of generated choices (nats)", "rows written (sampled; varlen only)"]):
             ax.set(title=t, xlabel="GRPO step"); ax.grid(alpha=.3)
-        axes[0].legend(fontsize=7); fig.tight_layout(); fig.savefig(f"{root}/grpo_curves.png", dpi=150)
+        axes[0].legend(fontsize=7); fig.tight_layout(); fig.savefig(f"{root}/{sub}_curves.png", dpi=150)
 
 
 if __name__ == "__main__":
