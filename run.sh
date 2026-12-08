@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # RunPod runbook. Each stage is restartable (runs with a final.json are skipped).
-#   ./run.sh setup | threshold | pick | diffusion | sft | grpo | free | varlen | report | all
+#   ./run.sh setup | threshold | pick | diffusion | sft | grpo | free | varlen | block | report | all
 # Env: NGPU (default: all visible), JOBS_PER_GPU (3), OUT (runs), TSTAR (override the picked T),
 #      CHANCE (0.52: per-cell accuracy at or below this counts as "cannot predict at all").
 set -u
@@ -45,6 +45,11 @@ jobs_sft() {  # 3) SFT at T*: no intermediates, scrambled, swapped, true
   T=$(tstar)
   for c in none scrambled swapped trace; do echo "train|--condition $c --T $T --steps $SFT_STEPS|$OUT/sft/${c}_T$T"; done
 }
+jobs_block() {  # ablation: one forward pass per row (next-row prediction) instead of one per cell
+  T=$(tstar)
+  for c in none scrambled swapped trace; do echo "block|--condition $c --T $T --steps $SFT_STEPS|$OUT/block/${c}_T$T"; done
+}
+stage_block() { jobs_block | launch; python -m ca_traces.block --summary $OUT/block; }
 stage_diffusion() { jobs_diffusion | launch; }
 stage_sft() { jobs_sft | launch; }
 
@@ -75,10 +80,11 @@ stage_varlen() {  # 6) the model sets its own reasoning length (SEP = another ro
 stage_report() {
   for d in $OUT/sft/*/ $OUT/sft_varlen/*/; do [ -f $d/model.pt ] || continue; [ -f $d/probe.json ] || python -m ca_traces.probe $d; done
   python -m ca_traces.plot report $OUT
+  [ -d $OUT/block ] && { echo "== block ablation =="; python -m ca_traces.block --summary $OUT/block; }
   T=$(tstar); python -m ca_traces.plot spacetime $OUT/grpo/*_T$T
 }
 
 case ${1:-all} in
-  all) stage_threshold; stage_pick && { { jobs_diffusion; jobs_sft; } | launch; stage_grpo; stage_free; stage_varlen; stage_report; } ;;
+  all) stage_threshold; stage_pick && { { jobs_diffusion; jobs_sft; jobs_block; } | launch; stage_grpo; stage_free; stage_varlen; stage_report; } ;;
   *) stage_$1 ;;
 esac

@@ -15,7 +15,7 @@ class Block(nn.Module):
         self.ln2 = nn.LayerNorm(d)
         self.mlp = nn.Sequential(nn.Linear(d, 4 * d), nn.GELU(), nn.Linear(4 * d, d))
 
-    def forward(self, x, cache=None):
+    def forward(self, x, cache=None, attn_mask=None):
         B, N, D = x.shape
         h = self.ln1(x)
         q, k, v = self.qkv(h).view(B, N, 3, self.n_head, D // self.n_head).permute(2, 0, 3, 1, 4)
@@ -25,7 +25,7 @@ class Block(nn.Module):
             assert N == 1, "incremental decoding is one token at a time"
             a = F.scaled_dot_product_attention(q, k, v)
         else:
-            a = F.scaled_dot_product_attention(q, k, v, is_causal=self.causal)
+            a = F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, is_causal=self.causal and attn_mask is None)
         x = x + self.proj(a.transpose(1, 2).reshape(B, N, D))
         x = x + self.mlp(self.ln2(x))
         return x, (k, v)
@@ -51,13 +51,13 @@ class GPT(nn.Module):
             if getattr(m, "bias", None) is not None:
                 nn.init.zeros_(m.bias)
 
-    def forward(self, idx, caches=None, pos0=0):
+    def forward(self, idx, caches=None, pos0=0, attn_mask=None):
         B, N = idx.shape
         pos = torch.arange(pos0, pos0 + N, device=idx.device)
         x = self.tok(idx) + self.pos(pos)[None]
         new = []
         for i, blk in enumerate(self.blocks):
-            x, c = blk(x, None if caches is None else caches[i])
+            x, c = blk(x, None if caches is None else caches[i], attn_mask)
             new.append(c)
         return self.head(self.ln_f(x)), new
 
