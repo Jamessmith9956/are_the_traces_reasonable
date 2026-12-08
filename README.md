@@ -6,19 +6,22 @@ Reasonless Intermediate Tokens* (TMLR 2026).
 
 **Hypothesis:** intermediate tokens help because they give the model extra *serial computation* and *state*, not
 because they mean anything. If that is right, (a) tokens no human can read should work as well as true ones, and
-(b) tokens trained **only** through the answer should become useful without ever having a target.
+(b) tokens trained **only** through the answer should become useful without ever having a target, and (c) other 
+architectures providing additional test time computational depth should perform at least as well 
+(e.g. looped transformers/diffusion models)
 
 ## Task: Rule-30 cellular automaton rollout
 
 Input: a random binary ring `x_0` of width W=32. Output: the row `x_T` after T steps of Rule 30. Rule 30 is chaotic
-and has no known shortcut, so a fixed-depth model can only fit a few steps into each layer. **T is the difficulty knob.**
+and has no known shortcut, so a fixed-depth model can only fit a few steps into each layer.
 
-Every intermediate row has **exactly the same format as the answer**: W binary cells after a delimiter, the same
-convention as reasoning traces. `SEP` opens an intermediate row; `ANS` opens the answer (the analogue of `</think>`).
+As in LLM reasoning SFT we have an open and close tags, in this case `SEP` and `ANS` definine the intermidate rows, while the answer directly follows them.
+Answers take the form of a row of tokens, 1 or 0, representing the final answer.
 ```
 BOS x_0[W]  SEP z_1[W] ... SEP z_{T-1}[W]  ANS x_T[W]
 ```
-The harness writes the delimiters. The model chooses only the 0/1 cells, so every condition gets the same compute budget.
+We use SFT to train several variants to produce answers using various traces, where we have used the true intermediate steps as a proxy for reasoning traces.
+By default the harness handles the format, the model only generates the 0/1 outputs.
 
 | condition   | intermediate rows `z_t`                                    | how they're trained |
 |-------------|------------------------------------------------------------|----------|
@@ -48,20 +51,18 @@ git clone <repo> && cd are_the_traces_reasonable && git checkout claude/reasonin
 ```
 Stages can be restarted: any finished run (one with `final.json`) is skipped. Knobs: `NGPU`, `JOBS_PER_GPU` (3),
 `TH_STEPS`, `SFT_STEPS`, `GRPO_STEPS`, `CHANCE`, `TSTAR`.
-**Timing is not measured on a GPU yet.** My rough guess is 6–8 hours on 2× 4090. Check `logs/` after the first
-`threshold` evaluation and reduce `TH_STEPS` if needed.
 
 ### GRPO details (`ca_traces/grpo.py`)
 * 64 inputs × 8 samples per step at temperature 1. The model reads back its own sampled intermediate rows.
 * The reward is the fraction of answer cells correct (`--reward exact` gives a sparse whole-row reward). Advantages
   are standardized within each group of 8 samples.
-* The policy gradient applies to **every generated token**, intermediate rows included, but the only reward is the
-  answer, so no intermediate token ever has a target. Optional KL penalty: `--kl`. The learning rate is 2e-5 from a
-  checkpoint and 3e-4 from scratch.
-* Logged quantities: sampled reward, greedy answer accuracy, validity of the model's own trace, entropy of the
-  intermediate tokens (to spot collapse or drift), and the fraction of groups with zero advantage.
+* Optional KL penalty: `--kl`. The learning rate is 2e-5 from a checkpoint and 3e-4 from scratch.
+* Logged quantities: sampled reward, greedy answer accuracy, validity of the model's own trace as a Rule30 rollout, entropy of the
+  intermediate tokens, and the fraction of groups with zero advantage.
 
 ### Variable length and staged harness removal (`ca_traces/varlen.py`)
+This introduces models managing their own reasoning length, as real LLMs do. This is acheived by first training with the harness and then
+removing the harness in stages.
 * Rows keep the answer's exact format. Only the *number* of rows is free. The cap R=2T plays the role of a context
   limit. A length penalty exists (`--length_penalty`) but is off, as in most LLM RL recipes.
 * GRPO updates the model's `SEP`/`ANS` choices with the same answer-only advantage as every other token.
@@ -72,9 +73,8 @@ Stages can be restarted: any finished run (one with `final.json`) is skipped. Kn
   0 rows once forcing faded.)
 * Metrics: `rows_mean`, `rows_eq_T-1`, a histogram of row counts, `chain_valid` (every decoded row is a correct CA
   step, ending in the answer), and answer accuracy split by chain validity. The probes run per row position.
-* Two caveats. (1) With a single T per run this tests whether the model *finds* a useful length, not whether it
-  *adapts* length to difficulty. Testing adaptation needs mixed T with T given in the input (not built yet).
-  (2) In small CPU tests the zero-start model drifted towards 0 rows within a few dozen steps.
+* Caveat with a single T per run this tests whether the model *finds* a useful length, not whether it
+  *adapts* length to difficulty.
 
 ### Measuring what the tokens mean
 * **Validity:** decode the model's own rows (undoing the cipher for `scrambled`) and check that each one is a correct
@@ -85,8 +85,8 @@ Stages can be restarted: any finished run (one with `final.json`) is skipped. Kn
   trace probes at 1.0, the same as a true trace. This is the only meaning metric that also works for `free`.
   `python -m ca_traces.probe <run> 256` runs an MLP probe instead.
 
-## Can "cannot predict at all" be proved instead of measured?
-Not for a specific T and model size, so the threshold is found empirically:
+## How do we know T steps is enough?
+The threshold is found empirically, I could not prove that any given model size lacks the depth to calculate the answer:
 * **Light cone:** `x_T[i]` depends on 2T+1 input cells. Rule 30 is `l XOR (c OR r)`, so the left edge of the cone
   enters linearly, but the rest is chaotic.
 * **Counting:** the model is translation-equivariant, so it only needs one function of 2T+1 bits, a table of
