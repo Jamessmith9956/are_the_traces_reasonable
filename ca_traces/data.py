@@ -11,15 +11,20 @@ where z_t is the "intermediate token" row whose content depends on the condition
                                                 and destroys spatial locality)
     swapped    z_t = rows of an unrelated instance's rollout (bib74-style "swapped traces")
     filler     z_t = FILL tokens               (compute-matched pause tokens, no information)
+    free       z_t = whatever the model generates; never supervised (zero-start / answer-reward only).
+               With random_targets=True the trace AND answer are random bits (format pre-training).
+
+Every intermediate row has exactly the same format as the answer row (W binary cells after a delimiter);
+SEP opens an intermediate row, ANS opens the answer (the analogue of </think>).
 
 `corrupt_frac` p: each training sample's trace is replaced by a swapped one with probability p
 (reproduces the mixed correct/swapped sweep from Valmeekam et al.).
 """
 import numpy as np
 
-ZERO, ONE, BOS, SEP, ANS, FILL = 0, 1, 2, 3, 4, 5
-VOCAB = 6
-CONDITIONS = ("none", "trace", "scrambled", "swapped", "filler")
+ZERO, ONE, BOS, SEP, ANS, FILL, MASK = 0, 1, 2, 3, 4, 5, 6
+VOCAB = 7
+CONDITIONS = ("none", "trace", "scrambled", "swapped", "filler", "free")
 
 
 def rule_table(rule: int) -> np.ndarray:
@@ -42,9 +47,11 @@ def rollout(x0: np.ndarray, T: int, table: np.ndarray) -> np.ndarray:
 
 
 class Task:
-    def __init__(self, W=32, T=8, rule=30, condition="trace", corrupt_frac=0.0, cipher_seed=1234):
+    def __init__(self, W=32, T=8, rule=30, condition="trace", corrupt_frac=0.0, cipher_seed=1234,
+                 random_targets=False):
         assert condition in CONDITIONS, condition
         self.W, self.T, self.condition, self.corrupt_frac = W, T, condition, corrupt_frac
+        self.random_targets = random_targets
         self.table = rule_table(rule)
         self.n_trace = 0 if condition == "none" else T - 1
         crng = np.random.default_rng(cipher_seed)
@@ -74,6 +81,8 @@ class Task:
             gen |= is_trace_cell
         self.is_gen = gen
         self.loss_mask = gen.copy()  # supervise exactly what is generated
+        if self.condition == "free" and not self.random_targets:
+            self.loss_mask = is_ans_cell.copy()  # intermediate tokens never get a target
 
     # ----- encoding / decoding of the intermediate rows -----
     def encode_trace(self, rows: np.ndarray) -> np.ndarray:
@@ -103,6 +112,8 @@ class Task:
         if self.n_trace:
             if self.condition == "filler":
                 z = np.full((B, T - 1, W), FILL)
+            elif self.condition == "free":  # placeholder (always overwritten by the model's own samples),
+                z = rng.integers(0, 2, size=(B, T - 1, W))  # or the random targets of format pre-training
             else:
                 inner = roll[:, 1:T]
                 if self.condition == "swapped":
@@ -120,6 +131,8 @@ class Task:
                 toks[:, s + 1:s + 1 + W] = z[:, t]
         toks[:, self.ans_pos] = ANS
         toks[:, self.ans_pos + 1:] = roll[:, T]
+        if self.random_targets:
+            toks[:, self.ans_pos + 1:] = rng.integers(0, 2, size=(B, W))
         return {"tokens": toks, "rollout": roll, "swapped": swapped}
 
     def split(self, toks: np.ndarray):

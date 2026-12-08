@@ -58,6 +58,7 @@ def main():
     ap.add_argument("--W", type=int, default=32)
     ap.add_argument("--rule", type=int, default=30)
     ap.add_argument("--corrupt_frac", type=float, default=0.0)
+    ap.add_argument("--random_targets", action="store_true", help="format pre-training for 'free': random trace+answer")
     ap.add_argument("--n_layer", type=int, default=4)
     ap.add_argument("--d", type=int, default=256)
     ap.add_argument("--n_head", type=int, default=8)
@@ -77,7 +78,8 @@ def main():
     json.dump(vars(a), open(f"{a.out}/args.json", "w"), indent=1)
     torch.manual_seed(a.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    task = Task(W=a.W, T=a.T, rule=a.rule, condition=a.condition, corrupt_frac=a.corrupt_frac)
+    task = Task(W=a.W, T=a.T, rule=a.rule, condition=a.condition, corrupt_frac=a.corrupt_frac,
+                random_targets=a.random_targets)
     model = GPT(VOCAB, task.L, d=a.d, n_layer=a.n_layer, n_head=a.n_head).to(device)
     nparam = sum(p.numel() for p in model.parameters())
     print(f"seq_len={task.L} params={nparam/1e6:.2f}M device={device}", flush=True)

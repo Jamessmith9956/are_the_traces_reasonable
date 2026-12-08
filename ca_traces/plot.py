@@ -3,6 +3,7 @@
 python -m ca_traces.plot summary runs/            # headline: answer accuracy vs T, per condition
 python -m ca_traces.plot curves  runs/            # learning curves
 python -m ca_traces.plot spacetime runs/scrambled_T12 [runs/trace_T12 ...]   # model's own trace vs truth
+python -m ca_traces.plot report  runs/            # run.sh layout: threshold / diffusion / sft / grpo
 """
 import glob, json, sys
 import numpy as np
@@ -14,7 +15,8 @@ import matplotlib.pyplot as plt
 from .data import Task, VOCAB
 from .model import GPT
 
-COLORS = {"none": "#7f7f7f", "trace": "#1f77b4", "scrambled": "#d62728", "swapped": "#ff7f0e", "filler": "#2ca02c"}
+COLORS = {"none": "#7f7f7f", "trace": "#1f77b4", "scrambled": "#d62728", "swapped": "#ff7f0e", "filler": "#2ca02c",
+          "free": "#9467bd"}
 
 
 def load_finals(root):
@@ -99,8 +101,86 @@ def spacetime(run_dirs, seed=7):
     fig.savefig(out, dpi=150); print("wrote", out)
 
 
+def _j(path):
+    try:
+        return json.load(open(path))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None
+
+
+def report(root):
+    import os
+    # 1) threshold: answer-only transformer vs same-size diffusion
+    th = sorted(filter(None, (_j(f) for f in glob.glob(f"{root}/threshold/*/final.json"))), key=lambda f: f["T"])
+    df = sorted(filter(None, (_j(f) for f in glob.glob(f"{root}/diffusion/*/final.json"))), key=lambda f: f["T"])
+    tstar = open(f"{root}/T_star.txt").read().strip() if os.path.exists(f"{root}/T_star.txt") else None
+    if th or df:
+        fig, ax = plt.subplots(figsize=(6.5, 4.2))
+        if th:
+            ax.plot([f["T"] for f in th], [f["ans_cell"] for f in th], "o-", c="k", label="transformer, answer only")
+        if df:
+            W = df[0]["W"]
+            ax.plot([f["T"] for f in df], [f["ans_cell_s1"] for f in df], "s-", c="#9467bd", label="diffusion, 1 pass")
+            ax.plot([f["T"] for f in df], [f[f"ans_cell_s{W}"] for f in df], "s--", c="#9467bd", alpha=.6,
+                    label=f"diffusion, {W} unmasking steps")
+        ax.axhline(.5, c="r", lw=.8, ls=":", label="chance")
+        if tstar:
+            ax.axvline(int(tstar), c="g", lw=.8, ls="--", label=f"T* = {tstar}")
+        ax.set(xlabel="CA steps T", ylabel="answer per-cell accuracy", title="No intermediate tokens: where does it fail?")
+        ax.grid(alpha=.3); ax.legend(fontsize=8); fig.tight_layout(); fig.savefig(f"{root}/threshold.png", dpi=150)
+    # 2) SFT vs GRPO table + bars
+    rows = []
+    for g in sorted(glob.glob(f"{root}/grpo/*/final.json")):
+        name = g.split("/")[-2]
+        gr = _j(g); sft = _j(f"{gr['init']}/final.json") if gr.get("init") and "sft" in gr["init"] else None
+        sp = _j(f"{gr['init']}/probe.json") if gr.get("init") else None
+        rows.append((name, gr, sft, sp))
+    if rows:
+        print(f"{'run':18s} {'SFT cell':>8s} {'GRPO cell':>9s} {'SFT exact':>9s} {'GRPO exact':>10s} "
+              f"{'SFT valid':>9s} {'GRPO valid':>10s} {'SFT probe':>9s} {'GRPO probe':>10s} {'steps':>5s}")
+        f = lambda d, k: f"{d[k]:.3f}" if d and k in d and d[k] == d[k] else "  -  "
+        for name, gr, sft, sp in rows:
+            print(f"{name:18s} {f(sft,'ans_cell'):>8s} {f(gr,'ans_cell'):>9s} {f(sft,'ans_exact'):>9s} {f(gr,'ans_exact'):>10s} "
+                  f"{f(sft,'trace_all_valid'):>9s} {f(gr,'trace_all_valid'):>10s} {f(sp,'diag_mean'):>9s} "
+                  f"{f(gr,'probe_diag_mean'):>10s} {gr.get('steps_run', 0):5d}")
+        fig, axes = plt.subplots(1, 3, figsize=(15, 4))
+        x = np.arange(len(rows)); w = .38
+        for ax, (k_sft, k_gr, title, src_sft) in zip(axes, [
+                ("ans_cell", "ans_cell", "answer per-cell accuracy", "final"),
+                ("trace_all_valid", "trace_all_valid", "own trace fully valid (decoded)", "final"),
+                ("diag_mean", "probe_diag_mean", "linear probe z_t -> x_t (cipher-agnostic)", "probe")]):
+            sv = [(r[2] if src_sft == "final" else r[3]) or {} for r in rows]
+            ax.bar(x - w / 2, [s.get(k_sft, np.nan) for s in sv], w, label="after SFT", color="#bbbbbb")
+            ax.bar(x + w / 2, [r[1].get(k_gr, np.nan) for r in rows], w, label="after GRPO",
+                   color=[COLORS.get(r[1]["condition"], "k") for r in rows])
+            ax.set_xticks(x, [r[0] for r in rows], rotation=30, fontsize=8); ax.set_title(title); ax.grid(alpha=.3, axis="y")
+            ax.set_ylim(0, 1.02)
+        axes[0].axhline(.5, c="r", lw=.8, ls=":"); axes[0].legend(fontsize=8)
+        fig.tight_layout(); fig.savefig(f"{root}/sft_vs_grpo.png", dpi=150)
+    # 3) GRPO curves
+    logs = sorted(glob.glob(f"{root}/grpo/*/log.jsonl"))
+    if logs:
+        fig, axes = plt.subplots(1, 4, figsize=(18, 4))
+        for lp in logs:
+            name = lp.split("/")[-2]; cond = _j(lp.replace("log.jsonl", "args.json"))["condition"]
+            recs = [json.loads(l) for l in open(lp)]
+            ev = [r for r in recs if "ans_cell" in r]; tr = [r for r in recs if "reward" in r]
+            c = COLORS.get(cond, "k"); ls = "--" if "fmt" in name else "-"
+            axes[0].plot([r["step"] for r in tr], [r["reward"] for r in tr], ls, c=c, label=name, alpha=.8)
+            axes[1].plot([r["step"] for r in ev], [r["ans_cell"] for r in ev], ls, c=c, label=name)
+            if ev and "trace_all_valid" in ev[0]:
+                axes[2].plot([r["step"] for r in ev], [r["trace_all_valid"] for r in ev], ls, c=c, label=name)
+            if tr and "entropy_trace" in tr[0]:
+                axes[3].plot([r["step"] for r in tr], [r["entropy_trace"] for r in tr], ls, c=c, label=name)
+        for ax, t in zip(axes, ["train reward (sampled)", "greedy answer per-cell acc", "own trace fully valid",
+                                "intermediate-token entropy (nats)"]):
+            ax.set(title=t, xlabel="GRPO step"); ax.grid(alpha=.3)
+        axes[0].legend(fontsize=7); fig.tight_layout(); fig.savefig(f"{root}/grpo_curves.png", dpi=150)
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1]
     if cmd == "summary": summary(sys.argv[2])
     elif cmd == "curves": curves(sys.argv[2])
     elif cmd == "spacetime": spacetime(sys.argv[2:])
+    elif cmd == "report": report(sys.argv[2])

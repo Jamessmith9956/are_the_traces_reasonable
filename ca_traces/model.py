@@ -6,9 +6,9 @@ import torch.nn.functional as F
 
 
 class Block(nn.Module):
-    def __init__(self, d, n_head):
+    def __init__(self, d, n_head, causal=True):
         super().__init__()
-        self.n_head = n_head
+        self.n_head, self.causal = n_head, causal
         self.ln1 = nn.LayerNorm(d)
         self.qkv = nn.Linear(d, 3 * d)
         self.proj = nn.Linear(d, d)
@@ -25,18 +25,18 @@ class Block(nn.Module):
             assert N == 1, "incremental decoding is one token at a time"
             a = F.scaled_dot_product_attention(q, k, v)
         else:
-            a = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+            a = F.scaled_dot_product_attention(q, k, v, is_causal=self.causal)
         x = x + self.proj(a.transpose(1, 2).reshape(B, N, D))
         x = x + self.mlp(self.ln2(x))
         return x, (k, v)
 
 
 class GPT(nn.Module):
-    def __init__(self, vocab, max_len, d=256, n_layer=4, n_head=8):
+    def __init__(self, vocab, max_len, d=256, n_layer=4, n_head=8, causal=True):
         super().__init__()
         self.tok = nn.Embedding(vocab, d)
         self.pos = nn.Embedding(max_len, d)
-        self.blocks = nn.ModuleList([Block(d, n_head) for _ in range(n_layer)])
+        self.blocks = nn.ModuleList([Block(d, n_head, causal) for _ in range(n_layer)])
         self.ln_f = nn.LayerNorm(d)
         self.head = nn.Linear(d, vocab, bias=False)
         self.apply(self._init)
@@ -62,15 +62,20 @@ class GPT(nn.Module):
         return self.head(self.ln_f(x)), new
 
     @torch.no_grad()
-    def generate_fixed_layout(self, toks, is_gen, start):
-        """Greedy decoding on a fixed layout. toks: (B, L) holding the ground truth;
-        positions where is_gen is True are replaced by the model's own argmax predictions,
-        all other positions (input, separators, filler) are forced. Returns predicted tokens."""
+    def generate_fixed_layout(self, toks, is_gen, start, temperature=0.0):
+        """Decoding on a fixed layout. toks: (B, L) holding the ground truth;
+        positions where is_gen is True are replaced by the model's own predictions (greedy if
+        temperature == 0, else sampled), all other positions (input, separators, filler) are forced.
+        Cells are binary, so the model chooses between tokens 0 and 1 only."""
         out = toks.clone()
         logits, caches = self(out[:, :start])
         for p in range(start, out.shape[1]):
             if is_gen[p]:
-                nxt = logits[:, -1, :2].argmax(-1)  # cells are binary
+                lg = logits[:, -1, :2].float()
+                if temperature > 0:
+                    nxt = torch.multinomial(torch.softmax(lg / temperature, -1), 1)[:, 0]
+                else:
+                    nxt = lg.argmax(-1)
                 out[:, p] = nxt
             logits, caches = self(out[:, p:p + 1], caches, pos0=p)
         return out

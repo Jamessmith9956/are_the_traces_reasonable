@@ -1,90 +1,96 @@
-# Are the traces reasonable? A one-night toy demo of intermediate tokens with no meaning, outside LLMs
+# Are the traces reasonable? Intermediate tokens with no meaning, outside LLMs
 
 Motivation: Kambhampati et al., *Stop Anthropomorphizing Intermediate Tokens as Reasoning/Thinking Traces*
 (arXiv 2504.09762), and its ref. 74, Valmeekam et al., *Beyond Semantics: The Unreasonable Effectiveness of
-Reasonless Intermediate Tokens* (TMLR 2026). That paper used A* traces on mazes.
+Reasonless Intermediate Tokens* (TMLR 2026).
 
-**Claim tested:** intermediate tokens help because they give the model extra *serial computation* and a place to
-store *state*. They do not help because they mean anything to a human. So tokens a human cannot read should help just
-as much, and tokens that look right (valid steps) should not need to be the reason the answer is right.
+**Hypothesis:** intermediate tokens help because they give the model extra *serial computation* and *state*, not
+because they mean anything. If that is right, (a) tokens no human can read should work as well as true ones, and
+(b) tokens trained **only** through the answer should become useful without ever having a target.
 
-## Task: elementary cellular automaton rollout (Rule 30)
+## Task: Rule-30 cellular automaton rollout
 
-Input: a random binary ring `x_0` of width W (default 32). Output: the row `x_T` after T steps of Rule 30.
+Input: a random binary ring `x_0` of width W=32. Output: the row `x_T` after T steps of Rule 30. Rule 30 is chaotic
+and has no known shortcut, so a fixed-depth model can only fit a few steps into each layer. **T is the difficulty knob.**
 
-Why this task:
-* **It needs serial computation.** Rule 30 is chaotic and has no known shortcut. Each cell of `x_T` depends on
-  2T+1 input cells. A model with a fixed number of layers can only fit a few steps into each layer, so answering
-  directly hits a ceiling that rises with depth. **T is a clean difficulty knob.**
-* **It is cheap.** The sequences have about T·(W+1)+W tokens (≈560 at T=16). The model is a 4-layer, d=256 GPT
-  (~3M parameters). Data is generated as it is needed, so there is no dataset and no overfitting.
-* **It gives partial credit.** Per-cell accuracy (chance is 0.5), exact-row accuracy, and accuracy against T.
-* **It is easy to see.** Space-time diagrams show the truth, the model's raw tokens, the decoded tokens, and the errors.
-* **Trace validity can be checked exactly,** like A*. Each intermediate row is either a correct CA update of the
-  previous row or it is not.
+Every intermediate row has **exactly the same format as the answer**: W binary cells after a delimiter, the same
+convention as reasoning traces. `SEP` opens an intermediate row; `ANS` opens the answer (the analogue of `</think>`).
+```
+BOS x_0[W]  SEP z_1[W] ... SEP z_{T-1}[W]  ANS x_T[W]
+```
+The harness writes the delimiters. The model chooses only the 0/1 cells, so every condition gets the same compute budget.
 
-## Conditions (what goes in the T−1 intermediate rows)
+| condition   | intermediate rows `z_t`                                    | how they're trained |
+|-------------|------------------------------------------------------------|----------|
+| `none`      | none: the answer follows the input directly                | – |
+| `trace`     | the true states `x_t`                                      | SFT target |
+| `scrambled` | `x_t[perm_t] XOR mask_t` (a fixed secret cipher per step)  | SFT target |
+| `swapped`   | the true rollout of an **unrelated** input (as in Valmeekam et al.) | SFT target |
+| `free`      | whatever the model emits                                   | **never a target** |
 
-| condition   | intermediate tokens                                          | what it tests |
-|-------------|--------------------------------------------------------------|---------------|
-| `none`      | none: answer straight after the input                        | the fixed-depth baseline |
-| `trace`     | the true states `x_1..x_{T-1}`                               | ordinary chain of thought |
-| `scrambled` | `x_t[perm_t] XOR mask_t`, a fixed secret cipher per step     | **same information, no human meaning**, spatial locality destroyed |
-| `swapped`   | the rollout of an *unrelated* input (as in Valmeekam et al.) | tokens shaped like a trace but carrying no information |
-| `filler`    | `FILL` tokens of the same length                             | same compute, no information (pause tokens) |
+## The experiment plan (`run.sh`)
 
-`--corrupt_frac p` mixes in swapped traces with probability p, to reproduce the mixed correct/swapped sweep.
+| stage | what it does |
+|---|---|
+| `threshold` | Answer-only transformer (4 layers, d=256, ~3M params), long training (60k steps) at T ∈ {4,…,16}. |
+| `pick` | T* = the smallest T where per-cell accuracy is at chance (≤ 0.52, chance is 0.50). Override with `TSTAR=`. |
+| `diffusion` | Masked discrete diffusion with the same backbone (bidirectional) at T*−2, T*, T*+2. Reported for 1 pass and for 2, 4 and W unmasking steps. |
+| `sft` | At T*: `none`, `scrambled`, `swapped`, `trace`. |
+| `grpo` | GRPO from every SFT checkpoint with an **answer-only reward**, plus `free` from a **random initialization** (zero start). It stops at a plateau (no gain in greedy answer accuracy for 10 evals) or after 5000 steps. |
+| `free` | Runs only if the zero-start model stays below 0.6 per-cell accuracy: format pre-training on random intermediate rows and answers, then GRPO. |
+| `report` | Produces `threshold.png`, `sft_vs_grpo.png`, `grpo_curves.png`, the per-run `probe.png`, `spacetime.png` and a printed table. |
 
-Evaluation always runs **free**: the model reads back its *own* generated intermediate tokens. We log:
-* answer accuracy (exact row and per cell);
-* trace validity after decoding, i.e. whether each row is a valid CA step of the model's previous row;
-* `ans_exact|trace_valid` and `ans_exact|trace_invalid`, which show how tightly answer correctness depends on trace validity.
+```bash
+git clone <repo> && cd are_the_traces_reasonable && git checkout claude/reasoning-tokens-toy-demo-sppxg4
+./run.sh setup
+./run.sh all            # or one stage at a time: threshold, pick, diffusion, sft, grpo, free, report
+```
+Stages can be restarted: any finished run (one with `final.json`) is skipped. Knobs: `NGPU`, `JOBS_PER_GPU` (3),
+`TH_STEPS`, `SFT_STEPS`, `GRPO_STEPS`, `CHANCE`, `TSTAR`.
+**Timing is not measured on a GPU yet.** My rough guess is 6–8 hours on 2× 4090. Check `logs/` after the first
+`threshold` evaluation and reduce `TH_STEPS` if needed.
 
-## Pilot result (CPU, 0.1M params, W=12, T=6, 2 layers, 2k steps, about 3 minutes)
+### GRPO details (`ca_traces/grpo.py`)
+* 64 inputs × 8 samples per step at temperature 1. The model reads back its own sampled intermediate rows.
+* The reward is the fraction of answer cells correct (`--reward exact` gives a sparse whole-row reward). Advantages
+  are standardized within each group of 8 samples.
+* The policy gradient applies to **every generated token**, intermediate rows included, but the only reward is the
+  answer, so no intermediate token ever has a target. Optional KL penalty: `--kl`. The learning rate is 2e-5 from a
+  checkpoint and 3e-4 from scratch.
+* Logged quantities: sampled reward, greedy answer accuracy, validity of the model's own trace, entropy of the
+  intermediate tokens (to spot collapse or drift), and the fraction of groups with zero advantage.
 
-| cond | answer exact | answer cell | trace fully valid |
-|---|---|---|---|
-| none | 0.000 | 0.53 | – |
-| filler | 0.004 | 0.52 | – |
-| swapped | 0.002 | 0.50 | 0.00 (yet 80% of its rows are valid CA steps) |
-| trace | **1.000** | 1.00 | 1.00 |
-| scrambled | **0.604** (still rising) | 0.93 | 0.60 |
+### Measuring what the tokens mean
+* **Validity:** decode the model's own rows (undoing the cipher for `scrambled`) and check that each one is a correct
+  CA step from the previous row. Report answer accuracy separately for samples with a valid trace and with an
+  invalid one.
+* **Linear probes** (`ca_traces/probe.py`): a logistic regression from each generated row `z_k` to each true state
+  `x_t`, scored on held-out data, with a baseline from `x_0`. The cipher is affine in the bits, so a correct scrambled
+  trace probes at 1.0, the same as a true trace. This is the only meaning metric that also works for `free`.
+  `python -m ca_traces.probe <run> 256` runs an MLP probe instead.
+
+## Can "cannot predict at all" be proved instead of measured?
+Not for a specific T and model size, so the threshold is found empirically:
+* **Light cone:** `x_T[i]` depends on 2T+1 input cells. Rule 30 is `l XOR (c OR r)`, so the left edge of the cone
+  enters linearly, but the rest is chaotic.
+* **Counting:** the model is translation-equivariant, so it only needs one function of 2T+1 bits, a table of
+  2^(2T+1) bits. At ~3M parameters there is no capacity obstruction until T ≈ 12. Below that, failure comes from
+  depth and learnability, not from expressiveness.
+* **Complexity theory:** fixed-depth transformers sit inside TC0. Predicting some cellular automata (Rule 110) is
+  P-complete, so for *growing* T a fixed-depth model fails unless TC0 = P. That is an asymptotic statement and
+  gives no concrete T, and Rule 30's own complexity is open.
+
+## Small CPU results so far (W=12, 2 layers, d=64, 0.1M params; checks the pipeline, not the final numbers)
+At T=6 and 2k SFT steps the answer was exactly right for: none 0.00, swapped 0.00, filler 0.00, trace 1.00,
+scrambled 0.60 (still rising). At T=4 after 60 GRPO steps, the probes scored trace 1.00, scrambled 0.92 and swapped
+0.56. The cipher is invisible to a human but obvious to a linear probe.
 
 ![pilot](pilot_spacetime.png)
 
-Note the `swapped` row. The model learns to generate a *valid-looking Rule-30 rollout* from an invented start.
-It looks like reasoning, but it is useless for the answer.
-
-## Running it (1–2× 4090)
-
-```bash
-pip install torch numpy matplotlib
-NGPU=2 JOBS_PER_GPU=3 ./sweep.sh pilot     # ~15 min sanity check at T=8
-NGPU=2 JOBS_PER_GPU=3 ./sweep.sh main      # 5 conditions x T in {2,4,6,8,12,16} = 30 runs (the headline)
-NGPU=2 JOBS_PER_GPU=3 ./sweep.sh depth     # optional: layers needed by answer-only
-NGPU=2 JOBS_PER_GPU=3 ./sweep.sh corrupt   # optional: mixed swapped-trace sweep
-python -m ca_traces.plot spacetime runs/trace_T12 runs/scrambled_T12 runs/swapped_T12 runs/none_T12
-```
-The sweep skips any run that already has `final.json`, so it can be restarted safely. Outputs: `runs/summary.png`
-(accuracy against T per condition), `runs/curves.png`, the table printed to stdout, and `final_samples.npz`
-(per-sample arrays for the validity/correctness analysis). Add `--compile` for extra speed.
-
-**Budget guess (not measured on a GPU yet):** about 10–30 minutes per run at 20k steps. The `main` stage should fit
-in about 4–6 hours on 2 cards. Run `pilot` first and adjust `STEPS` from its timings.
-
-## What to expect and how to read it
-* `none` and `filler` hold up at small T and then fall to chance per cell. Where they fall moves later with depth
-  (the `depth` stage).
-* `trace` stays near 100% for every T.
-* `scrambled` is the key result. If it tracks `trace`, the benefit comes from the computation the tokens allow, not
-  from their meaning. It may learn more slowly, because the cipher destroys locality: each scrambled cell needs
-  attention to look up its permuted neighbours. That gap is itself worth reporting: "meaning" can matter only
-  through how easy the trace is to compute.
-* `swapped` matches `none`, while still producing traces that look valid.
-
-## Stretch goals (if time is left)
-* **Tokens the model invents itself:** train with only the answer supervised, using REINFORCE/GRPO over K free
-  binary tokens, or Coconut-style continuous thoughts with backpropagation through the K steps. Then probe whether
-  the learned tokens linearly decode to `x_t`.
-* Test other rules (`--rule 110`, `--rule 90`); rule 90 is linear, so a shortcut probably exists.
-* Train at one T and test at another T (length generalization).
+## Caveats
+* Because the harness writes the format, a zero-start model already emits rows in the right format. Format
+  pre-training on random targets therefore mainly sets the initial token distribution. If zero start fails, the
+  more useful help is likely a curriculum over T or the denser reward (already the default).
+* The diffusion model diffuses over the answer only. Its multi-step sampling adds serial compute but no scratch
+  space.
+* The `filler` condition is still in the code but is not part of `run.sh`.
