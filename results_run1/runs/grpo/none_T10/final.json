@@ -1,0 +1,11 @@
+{
+ "ans_exact": 0.0,
+ "ans_cell": 0.5025711059570312,
+ "condition": "none",
+ "T": 10,
+ "stage": "grpo",
+ "init": "runs/sft/none_T10",
+ "steps_run": 1500,
+ "varlen_rows": 0,
+ "minutes": 7.150245567162831
+}

@@ -1,0 +1,17 @@
+{
+ "ans_exact": 1.0,
+ "ans_cell": 1.0,
+ "trace_cell": 1.0,
+ "trace_rows_valid": 1.0,
+ "trace_all_valid": 1.0,
+ "ans_exact|trace_valid": 1.0,
+ "ans_exact|trace_invalid": NaN,
+ "condition": "trace",
+ "T": 10,
+ "W": 32,
+ "n_layer": 4,
+ "corrupt_frac": 0.0,
+ "varlen_rows": 0,
+ "params": 3256064,
+ "train_minutes": 22.682881033420564
+}

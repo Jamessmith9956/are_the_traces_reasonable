@@ -1,0 +1,12 @@
+{
+ "ans_exact": 1.0,
+ "ans_cell": 1.0,
+ "condition": "none",
+ "T": 4,
+ "W": 32,
+ "n_layer": 4,
+ "corrupt_frac": 0.0,
+ "varlen_rows": 0,
+ "params": 3180032,
+ "train_minutes": 24.542525827884674
+}

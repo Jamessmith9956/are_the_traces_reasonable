@@ -1,0 +1,33 @@
+seq_len=66 params=3.18M device=cuda
+{"step": 0, "time": 0.3488960266113281, "ans_exact": 0.0, "ans_cell": 0.49859619140625}
+{"step": 2000, "time": 47.66659235954285, "ans_exact": 0.892578125, "ans_cell": 0.99658203125}
+{"step": 4000, "time": 94.44173336029053, "ans_exact": 0.994140625, "ans_cell": 0.99981689453125}
+{"step": 6000, "time": 141.18069434165955, "ans_exact": 0.97265625, "ans_cell": 0.9991455078125}
+{"step": 8000, "time": 187.95675778388977, "ans_exact": 0.9765625, "ans_cell": 0.9991455078125}
+{"step": 10000, "time": 252.54209065437317, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 12000, "time": 324.596976518631, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 14000, "time": 389.0861568450928, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 16000, "time": 441.7342824935913, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 18000, "time": 488.56218814849854, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 20000, "time": 535.4254488945007, "ans_exact": 0.98046875, "ans_cell": 0.9993896484375}
+{"step": 22000, "time": 582.2425503730774, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 24000, "time": 629.0523860454559, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 26000, "time": 675.84991979599, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 28000, "time": 722.6509823799133, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 30000, "time": 769.4675626754761, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 32000, "time": 816.2775468826294, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 34000, "time": 863.1459629535675, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 36000, "time": 909.9922037124634, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 38000, "time": 956.8151381015778, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 40000, "time": 1003.6505634784698, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 42000, "time": 1050.5119507312775, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 44000, "time": 1097.3448948860168, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 46000, "time": 1144.1616425514221, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 48000, "time": 1191.0107748508453, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 50000, "time": 1237.8208169937134, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 52000, "time": 1284.6297891139984, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 54000, "time": 1331.4324624538422, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 56000, "time": 1378.220999956131, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 58000, "time": 1425.0142261981964, "ans_exact": 1.0, "ans_cell": 1.0}
+{"step": 60000, "time": 1471.832457780838, "ans_exact": 1.0, "ans_cell": 1.0}
+FINAL {"ans_exact": 1.0, "ans_cell": 1.0, "condition": "none", "T": 4, "W": 32, "n_layer": 4, "corrupt_frac": 0.0, "varlen_rows": 0, "params": 3180032, "train_minutes": 24.542525827884674}
