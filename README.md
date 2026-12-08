@@ -48,7 +48,7 @@ By default the harness handles the format, the model only generates the 0/1 outp
 | `report` | Produces `threshold.png`, `sft_vs_grpo.png`, `grpo_curves.png`, the per-run `probe.png`, `spacetime.png` and a printed table. |
 
 ```bash
-git clone <repo> && cd are_the_traces_reasonable && git checkout claude/reasoning-tokens-toy-demo-sppxg4
+git clone https://github.com/Jamessmith9956/are_the_traces_reasonable && cd are_the_traces_reasonable
 ./run.sh setup
 ./run.sh all            # or one stage at a time: threshold, pick, diffusion, sft, grpo, free, report
 ```
