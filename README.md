@@ -1,3 +1,6 @@
+## Disclaimer: This is a piece of automated research designed to answer a question I had after seeing Kambhampati discuss distilation on a panel at neurips 2026
+
+
 # Are the traces reasonable? Intermediate tokens with no meaning, outside LLMs
 
 Motivation: Kambhampati et al., *Stop Anthropomorphizing Intermediate Tokens as Reasoning/Thinking Traces*
@@ -5,9 +8,9 @@ Motivation: Kambhampati et al., *Stop Anthropomorphizing Intermediate Tokens as 
 Reasonless Intermediate Tokens* (TMLR 2026).
 
 **Hypothesis:** intermediate tokens help because they give the model extra *serial computation* and *state*, not
-because they mean anything. If that is right, (a) tokens no human can read should work as well as true ones, and
+because they mean anything. If that is right, (a) tokens no human can read should work as well as true ones,
 (b) tokens trained **only** through the answer should become useful without ever having a target, and (c) other 
-architectures providing additional test time computational depth should perform at least as well 
+architectures providing additional computational depth should perform at least as well.
 (e.g. looped transformers/diffusion models)
 
 ## Task: Rule-30 cellular automaton rollout
