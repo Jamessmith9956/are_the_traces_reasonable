@@ -33,6 +33,7 @@ def main():
     ap.add_argument("--prompts", type=int, default=64, help="distinct inputs per step")
     ap.add_argument("--group", type=int, default=8, help="samples per input (GRPO group)")
     ap.add_argument("--lr", type=float, default=None, help="default 2e-5 from a checkpoint, 3e-4 from scratch")
+    ap.add_argument("--micro_bs", type=int, default=128, help="sequences per backward pass (memory only)")
     ap.add_argument("--temperature", type=float, default=1.0)
     ap.add_argument("--reward", choices=["cell", "exact"], default="cell",
                     help="cell = fraction of answer cells right (dense); exact = whole row right (sparse)")
@@ -74,6 +75,7 @@ def main():
     is_gen = torch.from_numpy(task.is_gen).to(device)
     gen_m = is_gen[1:].float()                       # targets at positions 1..L-1
     trace_m = torch.from_numpy(task.is_trace_cell[1:]).to(device) & is_gen[1:]
+    ans_m = torch.from_numpy(task.is_ans_cell[1:]).to(device)
     start = int(np.argmax(task.is_gen))
     rng = np.random.default_rng(a.seed)
     log = open(f"{a.out}/log.jsonl", "a")
@@ -119,46 +121,51 @@ def main():
         rg = r.view(a.prompts, a.group)
         adv = ((rg - rg.mean(1, keepdim=True)) / (rg.std(1, keepdim=True) + 1e-4)).view(-1)
 
-        # ---- policy gradient on every generated token (token-level normalisation) ----
-        with ac():
-            logits, _ = model(seq[:, :-1])
-        if vl:
-            logp, choice, logp_all, al_t = VarLen.choice_logp(logits, seq, allowed)
-            gm = choice.float()                               # per-sample: varies with the chosen length
-            pg = -(adv[:, None] * logp * gm).sum() / gm.sum()
-        else:
-            logp_all = F.log_softmax(logits.float()[..., :2], -1)
-            tgt = seq[:, 1:].clamp(max=1)
-            logp = logp_all.gather(-1, tgt[..., None])[..., 0]
-            gm = gen_m.expand_as(logp)
-            pg = -(adv[:, None] * logp * gm).sum() / gm.sum()
-        loss = pg
-        if ref is not None:
-            with torch.no_grad(), ac():
-                rl, _ = ref(seq[:, :-1])
+        # ---- policy gradient on every generated token (token-level normalisation), micro-batched ----
+        n_tok = ((allowed[:, 1:].sum(-1) > 1).sum() if vl else gen_m.sum() * seq.shape[0]).clamp_min(1)
+        opt.zero_grad(set_to_none=True)
+        ent_sum = {"choices": 0.0, "answer": 0.0, "trace": 0.0}
+        for i in range(0, seq.shape[0], a.micro_bs):
+            s_, a_ = seq[i:i + a.micro_bs], adv[i:i + a.micro_bs]
+            with ac():
+                logits, _ = model(s_[:, :-1])
             if vl:
-                rlogp = VarLen.choice_logp(rl, seq, allowed)[0]
+                al_ = allowed[i:i + a.micro_bs]
+                logp, choice, logp_all, _ = VarLen.choice_logp(logits, s_, al_)
+                gm = choice.float()
             else:
-                rlogp = F.log_softmax(rl.float()[..., :2], -1).gather(-1, tgt[..., None])[..., 0]
-            kl = (torch.exp(rlogp - logp) - (rlogp - logp) - 1)  # k3 estimator
-            loss = loss + a.kl * (kl * gm).sum() / gm.sum()
-        opt.zero_grad(set_to_none=True); loss.backward()
+                logp_all = F.log_softmax(logits.float()[..., :2], -1)
+                tgt = s_[:, 1:].clamp(max=1)
+                logp = logp_all.gather(-1, tgt[..., None])[..., 0]
+                gm = gen_m.expand_as(logp)
+            loss = -(a_[:, None] * logp * gm).sum() / n_tok
+            if ref is not None:
+                with torch.no_grad(), ac():
+                    rl, _ = ref(s_[:, :-1])
+                rlogp = VarLen.choice_logp(rl, s_, al_)[0] if vl else \
+                    F.log_softmax(rl.float()[..., :2], -1).gather(-1, tgt[..., None])[..., 0]
+                kl = torch.exp(rlogp - logp) - (rlogp - logp) - 1  # k3 estimator
+                loss = loss + a.kl * (kl * gm).sum() / n_tok
+            loss.backward()
+            with torch.no_grad():
+                ent = -(logp_all.exp() * logp_all.clamp_min(-1e4)).sum(-1)
+                ent_sum["choices"] += (ent * gm).sum().item()
+                if not vl:
+                    ent_sum["answer"] += (ent * ans_m).sum().item()
+                    ent_sum["trace"] += (ent * trace_m).sum().item()
         gn = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
         if step % 10 == 0:
-            with torch.no_grad():
-                ent = -(logp_all.exp() * logp_all.clamp_min(-1e4)).sum(-1)
-                rec = {"step": step, "reward": r.mean().item(), "reward_exact": right.all(1).float().mean().item(),
-                       "frac_zero_adv_groups": (rg.std(1) < 1e-6).float().mean().item(), "grad_norm": gn.item(),
-                       }
-                if vl:
-                    rec["rows_mean"] = float(nrows.mean()); rec["min_rows"] = floor
-                    rec["entropy_choices"] = ((ent * gm).sum() / gm.sum()).item()
-                else:
-                    rec["entropy_answer"] = (ent * torch.from_numpy(task.is_ans_cell[1:]).to(device)).sum().item() \
-                        / (task.W * seq.shape[0])
-                if not vl and trace_m.any():
-                    rec["entropy_trace"] = (ent * trace_m).sum().item() / (trace_m.sum().item() * seq.shape[0])
+            B = seq.shape[0]
+            rec = {"step": step, "reward": r.mean().item(), "reward_exact": right.all(1).float().mean().item(),
+                   "frac_zero_adv_groups": (rg.std(1) < 1e-6).float().mean().item(), "grad_norm": gn.item()}
+            if vl:
+                rec.update(rows_mean=float(nrows.mean()), min_rows=floor,
+                           entropy_choices=ent_sum["choices"] / n_tok.item())
+            else:
+                rec["entropy_answer"] = ent_sum["answer"] / (task.W * B)
+                if trace_m.any():
+                    rec["entropy_trace"] = ent_sum["trace"] / (trace_m.sum().item() * B)
             log.write(json.dumps(rec) + "\n"); log.flush()
 
     # ---- final: best checkpoint -> big eval + probes ----
