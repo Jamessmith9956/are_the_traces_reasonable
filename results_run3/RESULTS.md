@@ -48,3 +48,16 @@ Per-cell advantage speeds up early learning and lifts free T=4 from 0.55 to 0.75
 not a trace (validity 0, probe 0.53): the model learns the T=4 answer directly and ignores its tokens. At T=10,
 where the direct route is impossible, nothing is learned. Better credit assignment on the answer does not let
 answer-only reward bootstrap useful intermediate tokens.
+
+## D. Are invented tokens improving while the answer is still at chance? (`zero_start_curves.png`)
+Made with `plot_zero_start.py <dir holding results_run1..3> out.png`. Trend fits (OLS slope per 10k steps, ±95% CI)
+for the T=10 zero-start runs:
+| run | train reward | eval ans_cell | intermediate == true state |
+|---|---|---|---|
+| seq adv, 15k steps | +0.0002 ± 0.0005 | -0.0011 ± 0.0008 | -0.0003 ± 0.0002 |
+| per-cell adv, 6.9k steps | +0.0008 ± 0.0016 | +0.0016 ± 0.0027 | +0.0026 ± 0.0010 (≈0.002 total, inside the chance band) |
+
+Intermediate-token entropy stays at ~0.69 nats (uniform coin = 0.693) for the whole run. The tokens are sampled almost
+at random, so they cannot carry information about the input. There is no sign of a code forming under chance-level
+answers. At T=4 the answer does leave chance (seq adv ~11k steps, per-cell ~2.5k), but the intermediate tokens never
+match the true state and stay near-uniform: the model learns the T=4 answer directly, as the `none` reference runs do.
