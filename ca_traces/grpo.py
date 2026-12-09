@@ -37,6 +37,10 @@ def main():
     ap.add_argument("--temperature", type=float, default=1.0)
     ap.add_argument("--reward", choices=["cell", "exact"], default="cell",
                     help="cell = fraction of answer cells right (dense); exact = whole row right (sparse)")
+    ap.add_argument("--adv", choices=["seq", "cell"], default="seq",
+                    help="seq = one group-normalised advantage per rollout; cell = answer cell j gets its own "
+                         "group-normalised advantage from whether cell j was right (intermediate tokens keep the "
+                         "sequence advantage). The reward is still only answer correctness.")
     ap.add_argument("--kl", type=float, default=0.0, help="KL penalty to the initial policy (0 = off)")
     ap.add_argument("--varlen_rows", type=int, default=0,
                     help="R>0: model chooses its own number of rows (SEP/ANS), up to R. Inherited from --init")
@@ -60,6 +64,7 @@ def main():
             setattr(a, k, ck["args"][k])
         a.varlen_rows = ck["args"].get("varlen_rows", 0)
     assert a.condition and a.T, "give --init, or --condition and --T"
+    assert a.adv == "seq" or (a.reward == "cell" and not a.varlen_rows), "--adv cell needs --reward cell, fixed layout"
     lr = a.lr if a.lr is not None else (2e-5 if a.init else 3e-4)
     os.makedirs(a.out, exist_ok=True)
     json.dump({**vars(a), "lr": lr}, open(f"{a.out}/args.json", "w"), indent=1)
@@ -120,6 +125,9 @@ def main():
             r = r - a.length_penalty * torch.from_numpy(nrows).to(device).float() / vl.R
         rg = r.view(a.prompts, a.group)
         adv = ((rg - rg.mean(1, keepdim=True)) / (rg.std(1, keepdim=True) + 1e-4)).view(-1)
+        if a.adv == "cell":  # per-answer-cell advantages, normalised within each group, cell by cell
+            cg = right.view(a.prompts, a.group, -1)
+            adv_cell = ((cg - cg.mean(1, keepdim=True)) / (cg.std(1, keepdim=True) + 1e-4)).view(-1, cg.shape[-1])
 
         # ---- policy gradient on every generated token (token-level normalisation), micro-batched ----
         n_tok = ((allowed[:, 1:].sum(-1) > 1).sum() if vl else gen_m.sum() * seq.shape[0]).clamp_min(1)
@@ -138,7 +146,10 @@ def main():
                 tgt = s_[:, 1:].clamp(max=1)
                 logp = logp_all.gather(-1, tgt[..., None])[..., 0]
                 gm = gen_m.expand_as(logp)
-            loss = -(a_[:, None] * logp * gm).sum() / n_tok
+            at = a_[:, None].expand_as(logp)
+            if a.adv == "cell":
+                at = at.clone(); at[:, ans_m] = adv_cell[i:i + a.micro_bs]
+            loss = -(at * logp * gm).sum() / n_tok
             if ref is not None:
                 with torch.no_grad(), ac():
                     rl, _ = ref(s_[:, :-1])
