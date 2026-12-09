@@ -1,0 +1,17 @@
+{
+ "ans_exact": 0.0,
+ "ans_cell": 0.5005035400390625,
+ "trace_cell": 0.50091552734375,
+ "trace_rows_valid": 0.0,
+ "trace_all_valid": 0.0,
+ "ans_exact|trace_valid": NaN,
+ "ans_exact|trace_invalid": 0.0,
+ "condition": "free",
+ "T": 10,
+ "stage": "grpo",
+ "init": null,
+ "steps_run": 6900,
+ "varlen_rows": 0,
+ "minutes": 191.29000955820084,
+ "probe_diag_mean": 0.5053456624348959
+}
