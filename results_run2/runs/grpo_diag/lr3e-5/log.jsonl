@@ -1,0 +1,15 @@
+{"step": 0, "time": 7.129228115081787, "ans_exact": 0.0, "ans_cell": 0.497314453125, "trace_cell": 0.5021803114149306, "trace_rows_valid": 0.0, "trace_all_valid": 0.0, "ans_exact|trace_valid": NaN, "ans_exact|trace_invalid": 0.0}
+{"step": 0, "reward": 0.502197265625, "reward_exact": 0.0, "frac_zero_adv_groups": 0.0, "grad_norm": 0.11961281299591064, "entropy_answer": 0.6879131868481636, "entropy_trace": 0.6850418051083883}
+{"step": 10, "reward": 0.48248291015625, "reward_exact": 0.0, "frac_zero_adv_groups": 0.0, "grad_norm": 0.04422800615429878, "entropy_answer": 0.41217662021517754, "entropy_trace": 0.4088427987363603}
+{"step": 20, "reward": 0.5072021484375, "reward_exact": 0.0, "frac_zero_adv_groups": 0.0, "grad_norm": 0.01975516602396965, "entropy_answer": 0.23374038562178612, "entropy_trace": 0.2281235953172048}
+{"step": 30, "reward": 0.51690673828125, "reward_exact": 0.0, "frac_zero_adv_groups": 0.0, "grad_norm": 0.012845059856772423, "entropy_answer": 0.262216430157423, "entropy_trace": 0.2542380823029412}
+{"step": 40, "reward": 0.49542236328125, "reward_exact": 0.0, "frac_zero_adv_groups": 0.0, "grad_norm": 0.01287045143544674, "entropy_answer": 0.5290513932704926, "entropy_trace": 0.5208243264092339}
+{"step": 50, "reward": 0.4781494140625, "reward_exact": 0.0, "frac_zero_adv_groups": 0.0, "grad_norm": 0.03186291083693504, "entropy_answer": 0.34487340971827507, "entropy_trace": 0.33706654773818123}
+{"step": 60, "reward": 0.49810791015625, "reward_exact": 0.0, "frac_zero_adv_groups": 0.09375, "grad_norm": 0.008143873885273933, "entropy_answer": 0.05591587210074067, "entropy_trace": 0.055567555129528046}
+{"step": 70, "reward": 0.5008544921875, "reward_exact": 0.0, "frac_zero_adv_groups": 0.265625, "grad_norm": 0.004314111545681953, "entropy_answer": 0.03670730767771602, "entropy_trace": 0.03634853785236677}
+{"step": 80, "reward": 0.50384521484375, "reward_exact": 0.0, "frac_zero_adv_groups": 0.359375, "grad_norm": 0.0019590910524129868, "entropy_answer": 0.025007935473695397, "entropy_trace": 0.0248466974331273}
+{"step": 90, "reward": 0.48443603515625, "reward_exact": 0.0, "frac_zero_adv_groups": 0.4375, "grad_norm": 0.0033642216585576534, "entropy_answer": 0.0219816064927727, "entropy_trace": 0.021829623108108837}
+{"step": 100, "time": 364.28920817375183, "ans_exact": 0.0, "ans_cell": 0.494903564453125, "trace_cell": 0.5004645453559027, "trace_rows_valid": 0.0, "trace_all_valid": 0.0, "ans_exact|trace_valid": NaN, "ans_exact|trace_invalid": 0.0}
+{"step": 100, "reward": 0.50567626953125, "reward_exact": 0.0, "frac_zero_adv_groups": 0.515625, "grad_norm": 0.0032775388099253178, "entropy_answer": 0.019900322426110506, "entropy_trace": 0.01982456176645226}
+{"step": 110, "reward": 0.518310546875, "reward_exact": 0.0, "frac_zero_adv_groups": 0.59375, "grad_norm": 0.0016087264521047473, "entropy_answer": 0.01569404313340783, "entropy_trace": 0.01579675657881631}
+{"step": 120, "reward": 0.49212646484375, "reward_exact": 0.0, "frac_zero_adv_groups": 0.59375, "grad_norm": 0.004366619512438774, "entropy_answer": 0.015255729667842388, "entropy_trace": 0.015456313267350197}

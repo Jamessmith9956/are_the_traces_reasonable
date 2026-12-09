@@ -1,0 +1,22 @@
+{
+ "condition": "scrambled",
+ "T": 10,
+ "W": 32,
+ "rule": 30,
+ "corrupt_frac": 0.0,
+ "varlen_rows": 0,
+ "random_targets": false,
+ "n_layer": 4,
+ "d": 256,
+ "n_head": 8,
+ "steps": 1150,
+ "bs": 256,
+ "lr": 0.001,
+ "warmup": 500,
+ "eval_every": 1000,
+ "n_eval": 512,
+ "n_final_eval": 4096,
+ "seed": 0,
+ "compile": false,
+ "out": "runs/sft_partial/scrambled_T10_s1150"
+}

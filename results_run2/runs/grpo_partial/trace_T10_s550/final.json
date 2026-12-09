@@ -1,0 +1,17 @@
+{
+ "ans_exact": 0.0,
+ "ans_cell": 0.5732269287109375,
+ "trace_cell": 0.8968471950954862,
+ "trace_rows_valid": 0.5364583333333333,
+ "trace_all_valid": 0.0,
+ "ans_exact|trace_valid": NaN,
+ "ans_exact|trace_invalid": 0.0,
+ "condition": "trace",
+ "T": 10,
+ "stage": "grpo",
+ "init": "runs/sft_partial/trace_T10_s550",
+ "steps_run": 1000,
+ "varlen_rows": 0,
+ "minutes": 58.558151451746625,
+ "probe_diag_mean": 0.8973151312934028
+}

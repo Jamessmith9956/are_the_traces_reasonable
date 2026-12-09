@@ -1,0 +1,17 @@
+{
+ "ans_exact": 0.556640625,
+ "ans_cell": 0.9742202758789062,
+ "trace_cell": 0.998491923014323,
+ "trace_rows_valid": 0.9815538194444444,
+ "trace_all_valid": 0.555908203125,
+ "ans_exact|trace_valid": 1.0,
+ "ans_exact|trace_invalid": 0.0016492578339747114,
+ "condition": "trace",
+ "T": 10,
+ "W": 32,
+ "n_layer": 4,
+ "corrupt_frac": 0.0,
+ "varlen_rows": 0,
+ "params": 3256064,
+ "train_minutes": 0.9678159475326538
+}

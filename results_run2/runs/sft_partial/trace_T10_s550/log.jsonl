@@ -1,0 +1,5 @@
+{"step": 0, "time": 4.162068843841553, "ans_exact": 0.0, "ans_cell": 0.50238037109375, "trace_cell": 0.5022854275173612, "trace_rows_valid": 0.0, "trace_all_valid": 0.0, "ans_exact|trace_valid": NaN, "ans_exact|trace_invalid": 0.0}
+{"step": 0, "loss": 1.9824447631835938, "ans_loss_tf": 1.9764277935028076, "lr": 3.9999673732973e-06}
+{"step": 200, "loss": 0.6871936321258545, "ans_loss_tf": 0.6899532675743103, "lr": 0.0002848629166446966}
+{"step": 400, "loss": 0.23349222540855408, "ans_loss_tf": 0.4572616517543793, "lr": 0.00013701492269321296}
+{"step": 550, "time": 100.85797452926636, "ans_exact": 0.0, "ans_cell": 0.56988525390625, "trace_cell": 0.8975830078125, "trace_rows_valid": 0.5490451388888888, "trace_all_valid": 0.0, "ans_exact|trace_valid": NaN, "ans_exact|trace_invalid": 0.0}
