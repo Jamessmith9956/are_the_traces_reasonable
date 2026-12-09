@@ -1,0 +1,4 @@
+seq_len=363 params=3.26M device=cuda
+{"step": 0, "time": 4.233391284942627, "ans_exact": 0.0, "ans_cell": 0.50238037109375, "trace_cell": 0.5018378363715278, "trace_rows_valid": 0.0, "trace_all_valid": 0.0, "ans_exact|trace_valid": NaN, "ans_exact|trace_invalid": 0.0}
+{"step": 1000, "time": 162.07240533828735, "ans_exact": 0.302734375, "ans_cell": 0.9241943359375, "trace_cell": 0.99114990234375, "trace_rows_valid": 0.9029947916666669, "trace_all_valid": 0.294921875, "ans_exact|trace_valid": 1.0, "ans_exact|trace_invalid": 0.0110803324099723}
+FINAL {"ans_exact": 0.28857421875, "ans_cell": 0.9202041625976562, "trace_cell": 0.9904234144422743, "trace_rows_valid": 0.8965928819444446, "trace_all_valid": 0.283447265625, "ans_exact|trace_valid": 1.0, "ans_exact|trace_invalid": 0.007155025553662692, "condition": "scrambled", "T": 10, "W": 32, "n_layer": 4, "corrupt_frac": 0.0, "varlen_rows": 0, "params": 3256064, "train_minutes": 2.943106814225515}

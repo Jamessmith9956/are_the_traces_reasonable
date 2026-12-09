@@ -1,0 +1,4 @@
+{"step": 0, "time": 6.358994960784912, "ans_exact": 0.0, "ans_cell": 0.497314453125, "trace_cell": 0.5021803114149306, "trace_rows_valid": 0.0, "trace_all_valid": 0.0, "ans_exact|trace_valid": NaN, "ans_exact|trace_invalid": 0.0}
+{"step": 100, "time": 501.8863961696625, "ans_exact": 0.0, "ans_cell": 0.50146484375, "trace_cell": 0.5010036892361112, "trace_rows_valid": 0.0, "trace_all_valid": 0.0, "ans_exact|trace_valid": NaN, "ans_exact|trace_invalid": 0.0}
+{"step": 200, "time": 997.8010995388031, "ans_exact": 0.0, "ans_cell": 0.494903564453125, "trace_cell": 0.5004645453559027, "trace_rows_valid": 0.0, "trace_all_valid": 0.0, "ans_exact|trace_valid": NaN, "ans_exact|trace_invalid": 0.0}
+{"step": 300, "time": 1493.2830076217651, "ans_exact": 0.0, "ans_cell": 0.499420166015625, "trace_cell": 0.5013936360677083, "trace_rows_valid": 0.0, "trace_all_valid": 0.0, "ans_exact|trace_valid": NaN, "ans_exact|trace_invalid": 0.0}

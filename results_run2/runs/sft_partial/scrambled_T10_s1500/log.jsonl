@@ -1,0 +1,14 @@
+{"step": 0, "time": 2.9687156677246094, "ans_exact": 0.0, "ans_cell": 0.50238037109375, "trace_cell": 0.5018378363715278, "trace_rows_valid": 0.0, "trace_all_valid": 0.0, "ans_exact|trace_valid": NaN, "ans_exact|trace_invalid": 0.0}
+{"step": 0, "loss": 1.981973648071289, "ans_loss_tf": 1.9762768745422363, "lr": 3.999995613510759e-06}
+{"step": 200, "loss": 0.6942472457885742, "ans_loss_tf": 0.6938543319702148, "lr": 0.00038636370065550765}
+{"step": 300, "time": 41.537503480911255, "ans_exact": 0.0, "ans_cell": 0.4970703125, "trace_cell": 0.5020209418402777, "trace_rows_valid": 0.0, "trace_all_valid": 0.0, "ans_exact|trace_valid": NaN, "ans_exact|trace_invalid": 0.0}
+{"step": 400, "loss": 0.559994101524353, "ans_loss_tf": 0.6070842742919922, "lr": 0.0006703642258208099}
+{"step": 600, "time": 79.97485828399658, "ans_exact": 0.45703125, "ans_cell": 0.91522216796875, "trace_cell": 0.9771185980902779, "trace_rows_valid": 0.9225260416666667, "trace_all_valid": 0.45703125, "ans_exact|trace_valid": 1.0, "ans_exact|trace_invalid": 0.0}
+{"step": 600, "loss": 0.005574670620262623, "ans_loss_tf": 0.0008814097382128239, "lr": 0.000653512214985746}
+{"step": 800, "loss": 0.004789778497070074, "ans_loss_tf": 0.012109775096178055, "lr": 0.00044669442286237004}
+{"step": 900, "time": 118.46382594108582, "ans_exact": 0.9609375, "ans_cell": 0.998046875, "trace_cell": 0.9995320638020833, "trace_rows_valid": 0.9991319444444444, "trace_all_valid": 0.9609375, "ans_exact|trace_valid": 1.0, "ans_exact|trace_invalid": 0.0}
+{"step": 1000, "loss": 0.00020868117280770093, "ans_loss_tf": 3.572399873519316e-05, "lr": 0.00024909364929205576}
+{"step": 1200, "time": 143.6715166568756, "ans_exact": 0.998046875, "ans_cell": 0.99981689453125, "trace_cell": 0.9999864366319444, "trace_rows_valid": 0.9997829861111112, "trace_all_valid": 0.998046875, "ans_exact|trace_valid": 1.0, "ans_exact|trace_invalid": 0.0}
+{"step": 1200, "loss": 3.9876490518508945e-06, "ans_loss_tf": 3.5050247788603883e-06, "lr": 9.48768631717824e-05}
+{"step": 1400, "loss": 2.354359594392008e-06, "ans_loss_tf": 1.4870420272927731e-06, "lr": 1.0709547837263967e-05}
+{"step": 1500, "time": 166.08202695846558, "ans_exact": 1.0, "ans_cell": 1.0, "trace_cell": 1.0, "trace_rows_valid": 1.0, "trace_all_valid": 1.0, "ans_exact|trace_valid": 1.0, "ans_exact|trace_invalid": NaN}

@@ -1,0 +1,11 @@
+{
+ "ans_exact": 0.003173828125,
+ "ans_cell": 0.8352737426757812,
+ "condition": "none",
+ "T": 4,
+ "stage": "grpo",
+ "init": null,
+ "steps_run": 20000,
+ "varlen_rows": 0,
+ "minutes": 119.12591918706894
+}
